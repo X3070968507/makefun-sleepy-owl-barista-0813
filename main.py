@@ -16,11 +16,26 @@ def check_png(path):
     return width, height, len(data)
 
 
+def choose_dest(src):
+    """Prefer /output/entry.png; fall back to ./entry.png if unwritable."""
+    out = Path("/output")
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        probe = out / ".write-test"
+        probe.write_bytes(b"")
+        probe.unlink()
+        return out / "entry.png"
+    except OSError:
+        return Path.cwd() / "entry.png"
+
 def main():
-    src = Path(__file__).with_name("entry.png")
-    dest = Path("/output/entry.png") if Path("/output").is_dir() else Path("entry.png")
+    src = Path(__file__).resolve().with_name("entry.png")
+    check_png(src)  # fail fast if the bundled image is corrupt
+    dest = choose_dest(src)
     if dest.resolve() != src.resolve():
-        shutil.copyfile(src, dest)
+        tmp = dest.with_suffix(".png.tmp")
+        shutil.copyfile(src, tmp)
+        tmp.replace(dest)  # atomic publish, no half-written entry
     width, height, size = check_png(dest)
     print(f"{dest}: {width}x{height}, {size} bytes, OK")
 
