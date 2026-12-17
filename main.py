@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
 """Copy the bundled entry image to the output location."""
+import binascii
 import shutil
 import struct
 from pathlib import Path
 
 MAX_BYTES = 1_048_576
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 def check_png(path):
-    """Verify PNG signature, IHDR dimensions and size limit (stdlib only)."""
+    """Verify PNG signature, IHDR chunk (incl. CRC), dimensions, size."""
+    if not path.is_file():
+        raise FileNotFoundError(f"entry image not found: {path}")
     data = path.read_bytes()
-    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    if len(data) < 33:
+        raise ValueError(f"{path}: truncated PNG ({len(data)} bytes)")
+    if data[:8] != PNG_SIGNATURE:
+        raise ValueError(f"{path}: bad PNG signature {data[:8]!r}")
+    ihdr_len, ihdr_type = struct.unpack(">I4s", data[8:16])
+    if ihdr_type != b"IHDR" or ihdr_len != 13:
+        raise ValueError(f"{path}: first chunk is not a 13-byte IHDR")
+    stored_crc, = struct.unpack(">I", data[29:33])
+    if binascii.crc32(data[12:29]) & 0xFFFFFFFF != stored_crc:
+        raise ValueError(f"{path}: IHDR CRC mismatch (corrupt header)")
     width, height = struct.unpack(">II", data[16:24])
-    assert (width, height) == (1024, 1024), f"bad size {width}x{height}"
-    assert len(data) <= MAX_BYTES, f"too large: {len(data)} bytes"
+    if (width, height) != (1024, 1024):
+        raise ValueError(f"{path}: expected 1024x1024, got {width}x{height}")
+    if len(data) > MAX_BYTES:
+        raise ValueError(f"{path}: {len(data)} bytes exceeds 1 MiB limit")
     return width, height, len(data)
 
 
