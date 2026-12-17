@@ -43,16 +43,29 @@ def choose_dest(src):
     except OSError:
         return Path.cwd() / "entry.png"
 
-def main():
+def main(argv=None):
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
     src = Path(__file__).resolve().with_name("entry.png")
-    check_png(src)  # fail fast if the bundled image is corrupt
+    width, height, size = check_png(src)  # fail fast if corrupt
+    if argv == ["--check"]:  # self-test: validate bundled image only
+        print(f"{src}: {width}x{height}, {size} bytes, OK (check only)")
+        return 0
+    if argv:
+        print("usage: main.py [--check]", file=sys.stderr)
+        return 2
     dest = choose_dest(src)
     if dest.resolve() != src.resolve():
         tmp = dest.with_suffix(".png.tmp")
-        shutil.copyfile(src, tmp)
-        tmp.replace(dest)  # atomic publish, no half-written entry
+        try:
+            shutil.copyfile(src, tmp)
+            check_png(tmp)  # never publish an invalid copy
+            tmp.replace(dest)  # atomic publish, no half-written entry
+        finally:
+            tmp.unlink(missing_ok=True)
     width, height, size = check_png(dest)
     print(f"{dest}: {width}x{height}, {size} bytes, OK")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
